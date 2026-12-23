@@ -329,7 +329,7 @@ def set_quality_sizes(app):
 
 
 # ---------------------------------------------------------------- qBittorrent
-def configure_qbittorrent(user, password, arr_password):
+def configure_qbittorrent(user, password):
     base = "http://qbittorrent:8080/api/v2"
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
@@ -349,8 +349,9 @@ def configure_qbittorrent(user, password, arr_password):
             return False
         return any("SID" in c.name for c in jar)
 
-    # Earlier versions of this script gave qBittorrent the Radarr/Sonarr password.
-    if not login(user, password) and not login(user, arr_password):
+    # Never try the Radarr/Sonarr password here: a compromised qBittorrent
+    # would learn it. If it's still the current one, it can be typed below.
+    if not login(user, password):
         print("    qBittorrent doesn't accept that login yet. If you set it up before, enter")
         print("    the password it has now. On first run it prints a temporary one instead.")
         print("    In another terminal, run:")
@@ -663,7 +664,7 @@ def main():
     token = plex_token()
 
     log("qBittorrent")
-    step("qBittorrent setup", configure_qbittorrent, user, qbit_pw, password)
+    step("qBittorrent setup", configure_qbittorrent, user, qbit_pw)
 
     for app, root, cat_field, category in (
         (radarr, MOVIES_ROOT, "movieCategory", "radarr"),

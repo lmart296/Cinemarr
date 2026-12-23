@@ -101,13 +101,15 @@ mask2prefix() {
 }
 # valid_ipv4 "192.168.1.50": four numbers 0-255, nothing else. Addresses end
 # up in compose port bindings and in commands (e.g. opening the browser on
-# Windows), so nothing but an address may get through.
+# Windows), so nothing but an address may get through. 0.x.x.x is refused too:
+# 0.0.0.0 would open the web pages on every network, past the firewall.
 valid_ipv4() {
   case $1 in "" | *[!0-9.]* | *..* | .* | *.) return 1 ;; esac
   local IFS=. part count=0
   for part in $1; do
     [ "${#part}" -le 3 ] && [ "$part" -le 255 ] || return 1
     count=$((count + 1))
+    [ "$count" -gt 1 ] || [ "$part" -ne 0 ] || return 1
   done
   [ "$count" -eq 4 ]
 }
@@ -118,7 +120,7 @@ check_ips() {
   for key in SERVER_IP BIND_IP; do
     value=$(env_get "$key")
     if [ -n "$value" ] && ! valid_ipv4 "$value"; then
-      die "$key in .env must be an IPv4 address like 192.168.1.50 (got '$value')."
+      die "$key in .env must be an IPv4 address like 192.168.1.50, not 0.0.0.0 (got '$value')."
     fi
   done
 }
@@ -269,7 +271,7 @@ EOF
   for i in "${!KEYS[@]}"; do
     case ${KEYS[$i]} in SERVER_IP | BIND_IP)
       if [ -n "${VALS[$i]}" ] && ! valid_ipv4 "${VALS[$i]}"; then
-        die "${KEYS[$i]} must be an IPv4 address like 192.168.1.50 (got '${VALS[$i]}')."
+        die "${KEYS[$i]} must be an IPv4 address like 192.168.1.50, not 0.0.0.0 (got '${VALS[$i]}')."
       fi ;;
     esac
   done
