@@ -15,7 +15,8 @@ Sets up:
   Sonarr       same as Radarr, for TV
                (both: rescan folders only after a manual refresh, so the
                media drive can sleep)
-  Prowlarr     login, sync to Radarr + Sonarr, 10+ seeders for every indexer
+  Prowlarr     login, sync to Radarr + Sonarr, 10+ seeders for every indexer,
+               FlareSolverr for the indexers that need it
   Seerr        your Plex account as its admin, Plex server and libraries,
                Radarr + Sonarr (HD-1080p), auto-request from your Plex Watchlist
                only (no other user can auto-request)
@@ -126,14 +127,16 @@ def request(method, url, *, headers=None, data=None, form=None, opener=None):
 
 
 def step(desc, fn, *args, **kwargs):
-    """Run one setup step; report errors and keep going."""
+    """Run one setup step; report errors and keep going. True if it worked."""
     try:
         fn(*args, **kwargs)
+        return True
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")[:300]
         warn(f"{desc} failed (HTTP {e.code}): {detail}")
     except Exception as e:  # noqa: BLE001
         warn(f"{desc} failed: {e}")
+    return False
 
 
 def wait_for(name, url, headers=None, timeout=240):
@@ -249,6 +252,39 @@ def set_min_seeders(prowlarr):
         profile["minimumSeeders"] = MIN_SEEDERS
         prowlarr.put(f"/appprofile/{profile['id']}", profile)
         ok(f"Prowlarr: '{profile['name']}' profile needs {MIN_SEEDERS}+ seeders")
+
+
+def configure_flaresolverr(prowlarr):
+    """Connect FlareSolverr, check that it answers, and tag the indexers that
+    need it. Prowlarr only uses it for saved indexers that share its tag, and
+    only when Cloudflare blocks the direct request."""
+    label = "flaresolverr"
+    tag = next((t for t in prowlarr.get("/tag") if t["label"] == label), None)
+    tag = tag or prowlarr.post("/tag", {"label": label})
+
+    def find():
+        return next((p for p in prowlarr.get("/indexerproxy")
+                     if p.get("name") == "FlareSolverr"), None)
+
+    # Keep any tags you added yourself.
+    tags = sorted({*(find() or {}).get("tags", []), tag["id"]})
+    prowlarr.upsert("indexerproxy", "FlareSolverr", "FlareSolverr",
+                    {"host": "http://flaresolverr:8191/"}, tags=tags)
+    prowlarr.post("/indexerproxy/test", find())  # an error if it doesn't answer
+    ok("FlareSolverr is up and connected to Prowlarr")
+
+    # Prowlarr marks the sites known to use Cloudflare with an info field.
+    marked = [i for i in prowlarr.get("/indexer")
+              if any(f["name"] == "info_flaresolverr" for f in i["fields"])]
+    untagged = [i for i in marked if tag["id"] not in i["tags"]]
+    if untagged:
+        prowlarr.put("/indexer/bulk", {"ids": [i["id"] for i in untagged],
+                                       "tags": [tag["id"]], "applyTags": "add"})
+    for i in marked:
+        ok(f"Prowlarr: {i['name']} uses FlareSolverr"
+           + (" (tag added)" if i in untagged else ""))
+    if not marked:
+        ok("Prowlarr: none of your indexers are known to need FlareSolverr")
 
 
 def mib_per_minute(gb_per_hour):
@@ -566,6 +602,13 @@ def plex_libraries_only():
         step("Plex libraries", ensure_plex_libraries, base, token)
 
 
+def indexers_only():
+    """./setup.sh indexers: run after adding indexers. Needs no passwords."""
+    prowlarr = Arr("Prowlarr", 9696, "v1")
+    if not (prowlarr.wait() and step("FlareSolverr", configure_flaresolverr, prowlarr)):
+        sys.exit(1)
+
+
 # ---------------------------------------------------------------- main
 def ask_password(prompt, differs_from=None):
     while True:
@@ -644,6 +687,7 @@ def main():
               "baseUrl": f"http://{app.name.lower()}:{port}",
               "apiKey": app.key},
              syncLevel="fullSync")
+    step("FlareSolverr", configure_flaresolverr, prowlarr)
 
     log("Plex")
     if token:
@@ -667,7 +711,8 @@ Left for you:
 
   Prowlarr  http://<BIND_IP>:9696 -> Indexers -> add your sources.
             They sync to Radarr and Sonarr automatically, each needing 10+
-            seeders.
+            seeders. Then run ./setup.sh indexers: it connects the ones
+            behind Cloudflare to FlareSolverr.
 """)
 
 
@@ -675,6 +720,8 @@ if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["--plex-libraries"]:
             plex_libraries_only()
+        elif sys.argv[1:] == ["--indexers"]:
+            indexers_only()
         else:
             main()
     except KeyboardInterrupt:

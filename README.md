@@ -21,6 +21,7 @@ Plex Watchlist ─▶ Seerr ─▶ Radarr / Sonarr ─▶ Prowlarr (search)
 | Seerr | Turns Watchlist adds into requests | `http://<BIND_IP>:5055` |
 | Radarr / Sonarr | Find, download and file movies / TV | `:7878` / `:8989` |
 | Prowlarr | Manages search sources (indexers) | `:9696` |
+| FlareSolverr | Gets Prowlarr past Cloudflare checks | no page of its own |
 | qBittorrent | Downloads | `:8080` |
 
 ---
@@ -106,6 +107,28 @@ them to need at least **10 seeders**; well-seeded releases are faster and far
 less likely to be fake. (An indexer's own **Apps Minimum Seeders** setting, if
 you fill it in, overrides that.) This is the only step left by hand.
 
+#### Indexers behind Cloudflare
+
+Some sites show a "checking your browser" page that blocks Prowlarr.
+[FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) starts with the
+stack and gets past it. After adding indexers, run:
+
+```bash
+./setup.sh indexers
+```
+
+It tells you whether FlareSolverr is up, and adds the `flaresolverr` tag to
+every indexer Prowlarr lists as using Cloudflare. No passwords needed, and it's
+safe to run any time. (`./setup.sh` does the same at the end.)
+
+- **The tag matters.** Prowlarr's test can pass while you're *adding* an
+  indexer without it, and the indexer then gets blocked once it's saved.
+- **Blocked, but not tagged by the script?** Open the indexer in Prowlarr, add
+  the `flaresolverr` tag, and save. The tag is harmless on other indexers:
+  Prowlarr calls FlareSolverr only when Cloudflare blocks it.
+- **Tagged and still failing?** FlareSolverr can't solve every challenge.
+  Run `./setup.sh update`, then check `docker compose logs flaresolverr`.
+
 ### 3. Test it
 
 Add a public-domain film (for example *Night of the Living Dead*, 1968) to your
@@ -138,7 +161,7 @@ What `setup.sh` does, if you'd rather do it yourself:
 |---|---|
 | qBittorrent | Its own password (different from the other apps'); save path; **stop seeding at 100%**; UPnP off; skips programs, scripts, installers and archives inside torrents (`.exe`, `.scr`, `.lnk`, `.msi`, `.dmg`, `.pkg`, `.sh`, `.zip`, `.rar` and similar) |
 | Radarr / Sonarr | Login required; root folder; qBittorrent with **remove after import**; renaming on (`Title (Year)`); 7-day recycle bin; subtitle files (`.srt`) imported along with the video; the **HD-1080p** profile and 1080p file sizes (see [Download quality](#download-quality)). They get no Plex token |
-| Prowlarr | Login required; pushes indexers to Radarr and Sonarr; every indexer needs **10+ seeders** |
+| Prowlarr | Login required; pushes indexers to Radarr and Sonarr; every indexer needs **10+ seeders**; FlareSolverr connected, and used for the indexers [that need it](#indexers-behind-cloudflare) |
 | Seerr | Your Plex account as admin; Plex server and all its libraries; Radarr and Sonarr (HD-1080p profile, library folders) as defaults; your Plex Watchlist turns into requests, approved automatically; **nobody else can auto-request** (see [Who can request](#who-can-request)) |
 | Plex | Scans for new files itself as soon as they change (no scheduled scans, so the media drive can sleep); secure connections **preferred**; media deletion off; DLNA off; home address `http://SERVER_IP:32400` published to your apps; remote access off (Linux: unless `PLEX_REMOTE_ACCESS=true`); Linux with Plex Pass: `LAN_SUBNET` marked as local |
 

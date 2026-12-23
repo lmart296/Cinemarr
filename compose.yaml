@@ -140,6 +140,38 @@ services:
       - ${CONFIG_DIR:-./config}/prowlarr:/config
     ports:
       - ${BIND_IP:-127.0.0.1}:9696:9696
+    networks:
+      - default
+      - flaresolverr
+
+  # Gets Prowlarr past Cloudflare's "checking your browser" page by opening it
+  # in a real browser. Prowlarr uses it only for indexers with the
+  # "flaresolverr" tag, and only when Cloudflare blocks them.
+  # It has no login and runs a browser on pages you don't control, so no port
+  # is published, and it shares a network with Prowlarr only: it can't reach
+  # the other apps by name, nor they it.
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    # Runs as the image's own non-root user. Not read_only: it patches its
+    # browser driver inside the container on every start. Nothing is mounted.
+    <<: *hardening
+    cap_drop:
+      - ALL
+    environment:
+      <<: *env
+      LOG_LEVEL: info
+    # Browser profiles are temporary: keep them in memory, off the disk.
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    networks:
+      - flaresolverr
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://localhost:8191/health"]
+      start_period: 1m
+      interval: 1m
+      timeout: 10s
+      retries: 3
 
   radarr:
     image: lscr.io/linuxserver/radarr:latest
@@ -216,6 +248,10 @@ services:
       - ./bootstrap:/app:ro
       - ${CONFIG_DIR:-./config}:/cfg:ro
     command: ["python", "-u", "/app/bootstrap.py"]
+
+networks:
+  # Prowlarr and FlareSolverr only.
+  flaresolverr:
 
 configs:
   # Plain TCP relay; Plex sees the relay's address, not the device's.
