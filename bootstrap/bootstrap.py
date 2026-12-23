@@ -351,8 +351,9 @@ def configure_qbittorrent(user, password, arr_password):
 
     # Earlier versions of this script gave qBittorrent the Radarr/Sonarr password.
     if not login(user, password) and not login(user, arr_password):
-        print("    qBittorrent doesn't accept that login yet. On first run it prints a")
-        print("    temporary password. In another terminal, run:")
+        print("    qBittorrent doesn't accept that login yet. If you set it up before, enter")
+        print("    the password it has now. On first run it prints a temporary one instead.")
+        print("    In another terminal, run:")
         print("      docker compose logs qbittorrent | grep -i password")
         cur_user = input("    Current qBittorrent username [admin]: ").strip() or "admin"
         cur_pw = getpass.getpass("    Current qBittorrent password: ")
@@ -453,6 +454,20 @@ def ensure_plex_libraries(base, token):
         ok(f"Plex: library '{name}' added ({folder})")
 
 
+def set_plex_pref(base, token, key, value, deadline):
+    """Just after Plex starts, it answers 403 until it has checked with
+    plex.tv that the token is the owner's, so retry until the deadline."""
+    while True:
+        try:
+            # Token in a header, not the URL, so it never lands in access logs.
+            return request("PUT", f"{base}/:/prefs?{urllib.parse.urlencode({key: value})}",
+                           headers={"X-Plex-Token": token})
+        except urllib.error.HTTPError as e:
+            if e.code != 403 or time.time() >= deadline:
+                raise
+        time.sleep(1)
+
+
 def configure_plex(token):
     base = f"http://{PLEX_HOST}:32400"
     if not wait_for("Plex", f"{base}/identity", timeout=120):
@@ -483,11 +498,12 @@ def configure_plex(token):
     if SERVER_IP:
         # Tell apps where to find the server on your home network.
         prefs["customConnections"] = f"http://{SERVER_IP}:32400"
-    for key, value in prefs.items():
-        # Token in a header, not the URL, so it never lands in access logs.
-        step(f"Plex {key}", request, "PUT",
-             f"{base}/:/prefs?{urllib.parse.urlencode({key: value})}",
-             headers={"X-Plex-Token": token})
+    deadline = time.time() + 30  # shared by all the settings
+    saved = [step(f"Plex {key}", set_plex_pref, base, token, key, value, deadline)
+             for key, value in prefs.items()]
+    if not all(saved):
+        warn("Plex: some settings weren't saved. Re-run this script to try again.")
+        return
     ok(f"Plex: scans on change (no scheduled scans), secure connections preferred, "
        f"deletion off, DLNA off, "
        f"remote access {'on' if remote else 'off'}"
