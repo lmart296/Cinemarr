@@ -3,6 +3,8 @@
 #
 #   ./setup.sh           set up, or re-check an existing setup (safe to re-run)
 #   ./setup.sh update    download new versions and restart
+#   ./setup.sh indexers  after adding indexers in Prowlarr: check FlareSolverr
+#                        and use it for the ones behind Cloudflare
 #   -y, --yes            accept every default without asking
 #
 # Runs on macOS, Linux and Windows (inside WSL's Ubuntu; see README).
@@ -383,6 +385,15 @@ run_bootstrap() {
   docker compose run --rm -e CINEMARR_SETUP=1 bootstrap
 }
 
+check_indexers() {
+  say "FlareSolverr (for indexers behind Cloudflare)"
+  docker compose run --rm -T bootstrap python -u /app/bootstrap.py --indexers </dev/null 2>/dev/null || {
+    warn "FlareSolverr isn't ready. Check: docker compose ps flaresolverr prowlarr"
+    warn "then try again: ./setup.sh indexers"
+    return 1
+  }
+}
+
 finish() {
   local bind
   bind=$(env_get BIND_IP)
@@ -392,6 +403,11 @@ finish() {
   if confirm "Open Prowlarr in your browser?"; then
     open_url "http://$bind:9696" || info "Open http://$bind:9696"
   fi
+  info "Some sites are behind Cloudflare. FlareSolverr gets past it, and this script"
+  info "connects it to the ones that need it, once you've added them."
+  $YES || read -r -p "    Press Enter when you've added your indexers (or to skip) " _ || true
+  check_indexers || true
+  info "Added more later? Run: ./setup.sh indexers"
   info "Your requests show up in Seerr: http://$bind:5055"
   info "Then test it: add a public-domain film to your Plex Watchlist (README: 'Test it')."
 }
@@ -407,7 +423,7 @@ update() {
   return 0
 }
 
-usage() { sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0; }
+usage() { sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0; }
 
 main() {
   local a
@@ -415,6 +431,7 @@ main() {
     case $a in
       -y|--yes) YES=true ;;
       update) CMD=update ;;
+      indexers) CMD=indexers ;;
       -h|--help) usage ;;
       *) die "unknown option: $a (see ./setup.sh --help)" ;;
     esac
@@ -426,6 +443,7 @@ main() {
     case $PWD in /mnt/*) warn "This folder is on a Windows drive ($PWD). Clone it inside Ubuntu (cd ~) instead.";; esac
   fi
   if [ "$CMD" = update ]; then update; exit 0; fi
+  if [ "$CMD" = indexers ]; then check_indexers; exit; fi
   configure_env
   configure_ufw
   start_stack

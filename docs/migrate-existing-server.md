@@ -192,7 +192,7 @@ own drive").
 
 ```bash
 cd ~/cinemarr
-docker compose config --services       # expect: init prowlarr qbittorrent radarr seerr sonarr (no plex)
+docker compose config --services       # expect: flaresolverr init prowlarr qbittorrent radarr seerr sonarr (no plex)
 docker compose config | grep -E 'source: /|target: /data|published'
 ```
 
